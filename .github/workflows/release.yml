@@ -23,7 +23,7 @@ jobs:
         run: node test.cjs
       - name: Verificar pacote instalável
         run: |
-          zip -j habit-explorer.zip manifest.json index.html
+          zip -j habit-explorer.zip manifest.json index.html plugin.js
           unzip -t habit-explorer.zip
 
   release:
@@ -53,7 +53,7 @@ jobs:
           fi
       - name: Gerar ZIP e checksum
         run: |
-          zip -j habit-explorer.zip manifest.json index.html
+          zip -j habit-explorer.zip manifest.json index.html plugin.js
           unzip -t habit-explorer.zip
           sha256sum habit-explorer.zip > habit-explorer.zip.sha256
       - name: Criar release no GitHub
