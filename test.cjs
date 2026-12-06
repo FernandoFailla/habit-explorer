@@ -5,7 +5,7 @@ const html = readFileSync('index.html', 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const context = { module: { exports: {} }, TextDecoder, Blob, DecompressionStream };
 vm.runInNewContext(script, context);
-const { validDay, addDays, entries, metrics, weekdayCounts, parseLoop, parseCsv, readLoopZip } = context.module.exports;
+const { validDay, addDays, entries, metrics, weekdayCounts, dailyTimeValues, parseLoop, parseCsv, readLoopZip } = context.module.exports;
 assert.equal(validDay('2024-02-29'), true);
 assert.equal(validDay('2023-02-29'), false);
 assert.equal(addDays('2024-02-28', 1), '2024-02-29');
@@ -16,6 +16,8 @@ assert.equal(JSON.stringify(metrics(rows)), JSON.stringify({ active: 4, recorded
 assert.equal(entries(input, '2024-03-01', '2024-03-04').length, 2);
 assert.equal(metrics([]).best, 0);
 assert.equal(JSON.stringify(weekdayCounts(rows)), JSON.stringify([0,1,1,0,1,0,1]));
+assert.equal(JSON.stringify(dailyTimeValues([['2024-02-28',60000],['2024-03-01',0]],'2024-02-27','2024-03-01')), JSON.stringify([['2024-02-27',0,false],['2024-02-28',60000,true],['2024-02-29',0,false],['2024-03-01',0,true]]));
+assert.equal(JSON.stringify(dailyTimeValues([],'2024-01-01','2024-01-01')), JSON.stringify([['2024-01-01',0,false]]));
 const habitsCsv = 'Position,Name,Type,Unit,Target Type,Target Value,Archived?\n001,"Ler, livro",NUMERICAL,min,AT_LEAST,15,false\n002,Rotina,YES_NO,,,,false\n';
 const marksCsv = 'Date,"Ler, livro",Rotina,\n2026-01-02,30000,YES_MANUAL,\n2026-01-01,NO,YES_AUTO,\n';
 const imported = parseLoop(habitsCsv, marksCsv);
@@ -35,21 +37,22 @@ if (process.env.LOOP_SAMPLE_DIR) {
 assert.equal(JSON.parse(readFileSync('manifest.json')).iFrame, true);
 
 async function testImportHost() {
-  const stored = [{id:'existing',title:'Existente',type:'ClickCounter',countOnDay:{'2026-01-01':9}}];
+  const stored = [{id:'existing',title:'Existente',type:'ClickCounter',countOnDay:{'2026-01-01':9}},{id:'timer',title:'Tempo',type:'StopWatch',countOnDay:{}}];
   let handler;
   const api = {
     onMessage(fn) { handler=fn; },
     async getAllSimpleCounters() { return stored; },
-    async setCounter(id,value) { stored.push({id,title:id,type:'ClickCounter',countOnDay:{'2026-01-03':value}}); },
     async updateSimpleCounter(id,changes) { Object.assign(stored.find(c=>c.id===id),changes); },
   };
-  vm.runInNewContext(readFileSync('plugin.js','utf8'), {PluginAPI:api, crypto:{randomUUID:()=> '12345678-1234-4234-8234-123456789abc'}});
-  const result=await handler({kind:'habit-explorer:import-loop',habits:[{title:'Existente',type:'ClickCounter',entries:[['2026-01-01',1]]},{title:'Novo',type:'StopWatch',entries:[['2026-01-02',1800000]],target:900000}]});
-  assert.equal(result.skipped,1); assert.equal(result.created,1);
+  vm.runInNewContext(readFileSync('plugin.js','utf8'), {PluginAPI:api});
+  const result=await handler({kind:'habit-explorer:import-existing',habits:[{id:'existing',type:'ClickCounter',entries:[['2026-01-01',1],['2026-01-02',1]]},{id:'timer',type:'StopWatch',entries:[['2026-01-02',1800000]]}]});
+  assert.equal(result.skipped,1); assert.equal(result.updated,2); assert.equal(result.added,2);
   assert.equal(stored[0].countOnDay['2026-01-01'],9);
+  assert.equal(stored[0].countOnDay['2026-01-02'],1);
   assert.equal(stored[1].countOnDay['2026-01-02'],1800000);
-  assert.equal(stored[1].countOnDay['2026-01-03'],undefined);
-  await assert.rejects(handler({kind:'habit-explorer:import-loop',habits:[{title:'Inválido',type:'ClickCounter',entries:[['2026-02-30',1]]}]}), /inválida/);
+  await assert.rejects(handler({kind:'habit-explorer:import-existing',habits:[{id:'existing',type:'ClickCounter',entries:[['2026-02-30',1]]}]}), /inválida/);
+  await assert.rejects(handler({kind:'habit-explorer:import-existing',habits:[{id:'loop_legacy',type:'ClickCounter',entries:[]}]}), /inválidos/);
+  await assert.rejects(handler({kind:'habit-explorer:import-existing',habits:[{id:'existing',type:'StopWatch',entries:[]}]}), /incompatível/);
   assert.equal(stored.length,2);
 }
 

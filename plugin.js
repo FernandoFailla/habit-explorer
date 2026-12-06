@@ -1,17 +1,16 @@
 (function () {
   'use strict';
 
-  // The iframe bridge in Super Productivity 20 exposes reads, but not the
-  // full-model update method. Handle this one import request in plugin.js.
   let busy = false;
-  const normalize = value => value.trim().toLocaleLowerCase('pt-BR');
 
   async function importLoop(message) {
     if (busy) throw new Error('Já existe uma importação em andamento.');
-    if (!message || message.kind !== 'habit-explorer:import-loop' || !Array.isArray(message.habits) || message.habits.length > 500) throw new Error('Pedido de importação inválido.');
+    if (!message || message.kind !== 'habit-explorer:import-existing' || !Array.isArray(message.habits) || message.habits.length > 500) throw new Error('Pedido de importação inválido.');
     if (typeof PluginAPI.getAllSimpleCounters !== 'function' || typeof PluginAPI.updateSimpleCounter !== 'function') throw new Error('Esta versão do aplicativo não disponibiliza a atualização de hábitos.');
+    const targets = new Set();
     for (const habit of message.habits) {
-      if (!habit || typeof habit.title !== 'string' || !habit.title.trim() || habit.title.length > 200 || !['ClickCounter','StopWatch'].includes(habit.type) || !Array.isArray(habit.entries) || habit.entries.length > 20000) throw new Error('Dados de hábito inválidos.');
+      if (!habit || typeof habit.id !== 'string' || !habit.id || habit.id.startsWith('loop_') || targets.has(habit.id) || !['ClickCounter','StopWatch'].includes(habit.type) || !Array.isArray(habit.entries) || habit.entries.length > 20000) throw new Error('Destino ou dados de hábito inválidos.');
+      targets.add(habit.id);
       const dates = new Set();
       for (const pair of habit.entries) {
         if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pair[0]) || typeof pair[1] !== 'number' || !Number.isFinite(pair[1]) || pair[1] < 0 || dates.has(pair[0])) throw new Error('Registro de hábito inválido.');
@@ -21,26 +20,33 @@
       }
     }
     busy = true;
-    const result = { created: 0, skipped: 0, failed: [] };
+    const result = { updated: 0, added: 0, skipped: 0, failed: [] };
     try {
-      const existing = await PluginAPI.getAllSimpleCounters();
-      const titles = new Set(existing.map(h => normalize(h.title || '')));
+      // Check every destination before the first write.
+      const initial = await PluginAPI.getAllSimpleCounters();
       for (const habit of message.habits) {
-        const title = habit.title.trim(), key = normalize(title);
-        if (titles.has(key)) { result.skipped++; continue; }
-        const counts = {};
-        for (const pair of habit.entries) {
-          counts[pair[0]] = pair[1];
-        }
-        const id = `loop_${crypto.randomUUID().replace(/-/g,'')}`;
+        const destination = initial.find(item => item.id === habit.id);
+        if (!destination || destination.type !== habit.type) throw new Error('Um destino não existe mais ou tem tipo incompatível. Reabra a prévia.');
+      }
+      for (const habit of message.habits) {
         try {
-          await PluginAPI.setCounter(id, 0);
-          await PluginAPI.updateSimpleCounter(id, { title, type: habit.type, countOnDay: counts, isEnabled: !habit.archived, ...(Number.isFinite(habit.target) && habit.target > 0 ? { streakMinValue: habit.target } : {}) });
-          const saved = (await PluginAPI.getAllSimpleCounters()).find(item => item.id === id);
-          if (!saved || saved.title !== title || saved.type !== habit.type || Object.keys(counts).some(day => saved.countOnDay?.[day] !== counts[day])) throw new Error('O aplicativo não confirmou o histórico.');
-          result.created++; titles.add(key);
+          const current = (await PluginAPI.getAllSimpleCounters()).find(item => item.id === habit.id);
+          if (!current || current.type !== habit.type) throw new Error('Destino não existe mais ou mudou de tipo.');
+          const counts = { ...(current.countOnDay || {}) };
+          let added = 0, skipped = 0;
+          for (const [day, value] of habit.entries) {
+            if (Object.hasOwn(counts, day)) { skipped++; continue; }
+            counts[day] = value; added++;
+          }
+          if (added) {
+            await PluginAPI.updateSimpleCounter(habit.id, { countOnDay: counts });
+            const saved = (await PluginAPI.getAllSimpleCounters()).find(item => item.id === habit.id);
+            if (!saved || Object.keys(counts).some(day => saved.countOnDay?.[day] !== counts[day])) throw new Error('O aplicativo não confirmou o histórico.');
+            result.updated++;
+          }
+          result.added += added; result.skipped += skipped;
         } catch (error) {
-          result.failed.push({ title, message: String(error.message || error), id });
+          result.failed.push({ id: habit.id, message: String(error.message || error) });
           break;
         }
       }

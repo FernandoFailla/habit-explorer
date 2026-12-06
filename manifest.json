@@ -1,14 +1,14 @@
 {
   "id": "habit-explorer-native",
   "name": "Habit Explorer",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "manifestVersion": 1,
   "minSupVersion": "20.0.0",
   "description": "Explore o histórico dos hábitos nativos com calendário e métricas.",
   "author": "Habit Explorer",
   "iFrame": true,
   "sidePanel": false,
-  "permissions": ["getAllSimpleCounters", "setCounter", "updateSimpleCounter"],
+  "permissions": ["getAllSimpleCounters", "updateSimpleCounter"],
   "hooks": [],
   "dataSharing": []
 }

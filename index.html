@@ -54,6 +54,10 @@
     .heat-legend { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 12px; font-size: .75rem; color: var(--text-color-muted, #aaa); }
     .line-svg { display: block; width: 100%; height: 250px; overflow: visible; }
     .chart-grid { stroke: var(--divider-color, #555); stroke-width: 1; } .chart-line { fill: none; stroke: var(--c-primary, #79b8ff); stroke-width: 2.5; vector-effect: non-scaling-stroke; } .chart-point { fill: var(--c-primary, #79b8ff); }
+    .chart-point, .heat-grid .heat-cell, .bar-row { cursor: pointer; }
+    .chart-point:hover, .chart-point:focus-visible { stroke: var(--text-color, #fff); stroke-width: 2; vector-effect: non-scaling-stroke; outline: none; }
+    .heat-grid .heat-cell:focus-visible, .bar-row:focus-visible { outline: 2px solid var(--c-primary, #79b8ff); outline-offset: 2px; }
+    .chart-tooltip { position: fixed; z-index: 1000; max-width: min(280px, calc(100vw - 16px)); padding: 8px 11px; border: 1px solid var(--divider-color, #555); border-radius: 7px; color: var(--text-color, #eee); background: var(--card-bg, #292929); box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: .82rem; line-height: 1.4; pointer-events: none; overflow-wrap: anywhere; }
     .axis-label { fill: var(--text-color-muted, #aaa); font-size: 11px; }
     .insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .insight { padding: 14px; border-radius: 8px; background: var(--bg, #181818); }
@@ -73,10 +77,11 @@
   <header><div><h1>Habit Explorer</h1><p class="muted intro">Seu histórico de hábitos nativos, em perspectiva.</p></div><div class="row"><button id="open-import" type="button">Importar Loop</button><button id="refresh" type="button">Atualizar dados</button></div></header>
   <section id="import-panel" class="panel hidden" aria-labelledby="import-title">
     <div class="panel-head"><h2 id="import-title">Importar do Loop Habit Tracker</h2><button id="close-import" type="button">Fechar</button></div>
-    <p class="muted">Escolha o ZIP exportado pelo Loop ou selecione os arquivos <strong>Habits.csv</strong> e <strong>Checkmarks.csv</strong> da pasta principal.</p>
+    <p class="muted">Crie primeiro os hábitos no Super Productivity, com os tipos adequados, e confirme que sincronizaram com o outro dispositivo. Depois escolha o ZIP do Loop, os dois CSVs da pasta principal ou recupere os dados já importados pelo plugin.</p>
     <label style="margin-top:12px">Arquivo do Loop <input id="loop-files" type="file" accept=".zip,.csv" multiple></label>
+    <button id="recover-import" type="button" style="margin-top:12px">Recuperar importação anterior</button>
     <p id="import-status" role="status" style="margin-top:12px"></p>
-    <div id="import-preview" class="hidden"><div id="import-list"></div><p class="muted" style="margin:12px 0">Hábitos com o mesmo nome já existente serão ignorados. Marcações automáticas e desconhecidas não são consideradas conclusões. Notas, pontuações, agenda e metas de frequência não são importadas.</p><button id="import-confirm" type="button">Importar hábitos selecionados</button></div>
+    <div id="import-preview" class="hidden"><div id="import-list"></div><p class="muted" style="margin:12px 0">Selecione um destino criado no Super Productivity para cada hábito. Datas já registradas no destino serão preservadas. Notas, pontuações, agenda e metas não são importadas.</p><button id="import-confirm" type="button">Copiar registros para os destinos</button></div>
   </section>
   <p id="status" role="status">Carregando hábitos…</p>
   <section id="content" class="hidden">
@@ -103,6 +108,7 @@
     </div></div></div>
   </section>
 </main>
+<div id="chart-tooltip" class="chart-tooltip hidden" role="tooltip"></div>
 <script>
 'use strict';
 // Date arithmetic uses UTC calendar dates, avoiding daylight-saving shifts.
@@ -121,6 +127,15 @@ function weekdayCounts(rows) {
   const counts = [0,0,0,0,0,0,0];
   for (const [date, value] of rows) if (value > 0) counts[(new Date(date+'T00:00:00Z').getUTCDay()+6)%7]++;
   return counts;
+}
+function dailyTimeValues(rows, from, to) {
+  const values = new Map(rows), result = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const recorded = values.has(date);
+    result.push([date, recorded ? values.get(date) : 0, recorded]);
+    if (date === to) break;
+  }
+  return result;
 }
 function parseCsv(text) {
   text=text.replace(/^\uFEFF/,''); const rows=[]; let row=[], field='', quoted=false, closed=false;
@@ -194,21 +209,70 @@ async function readLoopZip(file) {
   if(!found['Habits.csv'] || !found['Checkmarks.csv']) throw new Error('O ZIP precisa conter Habits.csv e Checkmarks.csv na raiz. Se necessário, extraia-o e selecione os dois CSVs.');
   return found;
 }
-if (typeof module !== 'undefined') module.exports = { validDay, addDays, entries, metrics, weekdayCounts, parseCsv, parseLoop, readLoopZip };
+if (typeof module !== 'undefined') module.exports = { validDay, addDays, entries, metrics, weekdayCounts, dailyTimeValues, parseCsv, parseLoop, readLoopZip };
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
   const ui = { preset: $('preset'), from: $('from'), to: $('to') };
   let counters = [], selectedId = null, year = new Date().getFullYear();
+  let tooltipTarget = null;
+  function hideChartTooltip() { $('chart-tooltip').classList.add('hidden'); tooltipTarget=null; }
+  function showChartTooltip(element, text) {
+    const tooltip=$('chart-tooltip'); tooltip.textContent=text; tooltip.classList.remove('hidden'); tooltipTarget=element;
+    const rect=element.getBoundingClientRect(), box=tooltip.getBoundingClientRect(), margin=8;
+    const left=Math.max(margin,Math.min(window.innerWidth-box.width-margin,rect.left+rect.width/2-box.width/2));
+    const above=rect.top-box.height-10, top=above>=margin ? above : Math.min(window.innerHeight-box.height-margin,rect.bottom+10);
+    tooltip.style.left=`${left}px`; tooltip.style.top=`${Math.max(margin,top)}px`;
+  }
+  function attachChartTooltip(element, text) {
+    element.setAttribute('tabindex','0'); element.setAttribute('role','button'); element.setAttribute('aria-label',text); element.setAttribute('aria-describedby','chart-tooltip');
+    element.addEventListener('pointerenter',event=>{ if(event.pointerType!=='touch') showChartTooltip(element,text); });
+    element.addEventListener('pointerleave',event=>{ if(event.pointerType!=='touch' && document.activeElement!==element) hideChartTooltip(); });
+    element.addEventListener('focus',()=>showChartTooltip(element,text));
+    element.addEventListener('blur',()=>{ if(tooltipTarget===element) hideChartTooltip(); });
+    element.addEventListener('click',()=>showChartTooltip(element,text));
+    element.addEventListener('keydown',event=>{ if(event.key==='Enter' || event.key===' ') { event.preventDefault(); showChartTooltip(element,text); } });
+  }
+  document.addEventListener('pointerdown',event=>{ if(tooltipTarget && event.target!==tooltipTarget) hideChartTooltip(); });
+  document.addEventListener('keydown',event=>{ if(event.key==='Escape') hideChartTooltip(); });
+  window.addEventListener('scroll',hideChartTooltip,true);
   let loopItems = [], importing = false;
   function sendImport(habits) {
     return new Promise((resolve,reject)=>{
       const id=crypto.randomUUID(), timeout=setTimeout(()=>{ window.removeEventListener('message',receive); reject(new Error('O aplicativo não respondeu. A importação pode ter sido parcialmente aplicada; atualize os dados antes de tentar novamente.')); },30000);
       function receive(event) { if(event.source!==window.parent || !event.data || event.data.messageId!==id) return; if(event.data.type!=='PLUGIN_MESSAGE_RESPONSE' && event.data.type!=='PLUGIN_MESSAGE_ERROR') return; clearTimeout(timeout); window.removeEventListener('message',receive); if(event.data.type==='PLUGIN_MESSAGE_ERROR') reject(new Error(event.data.error || 'Falha ao importar.')); else resolve(event.data.result); }
-      window.addEventListener('message',receive); window.parent.postMessage({type:'PLUGIN_MESSAGE',messageId:id,message:{kind:'habit-explorer:import-loop',habits}},'*');
+      window.addEventListener('message',receive); window.parent.postMessage({type:'PLUGIN_MESSAGE',messageId:id,message:{kind:'habit-explorer:import-existing',habits}},'*');
     });
+  }
+  async function showImportPreview(items) {
+    loopItems=items;
+    const existing=await window.PluginAPI.getAllSimpleCounters(), list=$('import-list'); list.replaceChildren();
+    loopItems.forEach((item,index)=>{
+      const label=document.createElement('label'), select=document.createElement('select'), skip=document.createElement('option');
+      label.style.marginTop='12px'; label.textContent=`${item.title} · ${item.type==='StopWatch'?'tempo':'contagem'} · ${item.entries.length} registros`;
+      select.dataset.index=String(index); skip.value=''; skip.textContent='Não importar'; select.append(skip);
+      const matches=[];
+      for(const counter of existing) {
+        if(counter.id.startsWith('loop_') || counter.type!==item.type) continue;
+        const option=document.createElement('option'); option.value=counter.id; option.textContent=`${counter.title || 'Sem título'}${counter.isEnabled===false?' (desativado)':''} · ${counter.id.slice(0,8)}`; select.append(option);
+        if((counter.title || '').trim().toLocaleLowerCase('pt-BR')===item.title.trim().toLocaleLowerCase('pt-BR')) matches.push(counter.id);
+      }
+      if(matches.length===1) select.value=matches[0];
+      label.append(select); list.append(label);
+    });
+    $('import-status').textContent=`${loopItems.length} hábito(s) encontrado(s). Escolha os destinos criados no aplicativo.`;
+    $('import-preview').classList.remove('hidden');
   }
   $('open-import').addEventListener('click',()=>{ $('import-panel').classList.remove('hidden'); $('loop-files').focus(); });
   $('close-import').addEventListener('click',()=>{ if(!importing) $('import-panel').classList.add('hidden'); });
+  $('recover-import').addEventListener('click',async()=>{
+    $('import-preview').classList.add('hidden'); $('import-status').textContent='Procurando importações anteriores…';
+    try {
+      const existing=await window.PluginAPI.getAllSimpleCounters();
+      const items=existing.filter(c=>typeof c.id==='string' && c.id.startsWith('loop_') && ['ClickCounter','StopWatch'].includes(c.type)).map(c=>({title:c.title || 'Sem título',type:c.type,entries:entries(c,'0001-01-01','9999-12-31')}));
+      if(!items.length) { $('import-status').textContent='Nenhuma importação anterior encontrada neste dispositivo.'; return; }
+      await showImportPreview(items);
+    } catch(error) { $('import-status').textContent=`Não foi possível carregar: ${error.message || error}`; }
+  });
   $('loop-files').addEventListener('change',async event=>{
     $('import-preview').classList.add('hidden'); $('import-status').textContent='Lendo exportação…'; loopItems=[];
     try {
@@ -216,17 +280,16 @@ if (typeof document !== 'undefined') {
       if(files.length===1 && files[0].name.toLowerCase().endsWith('.zip')) texts=await readLoopZip(files[0]);
       else { for(const f of files) { if(!['Habits.csv','Checkmarks.csv'].includes(f.name)) continue; if(texts[f.name]) throw new Error(`Arquivo duplicado: ${f.name}`); if(f.size>10_000_000) throw new Error('CSV maior que 10 MB.'); texts[f.name]=await f.text(); } }
       if(!texts['Habits.csv'] || !texts['Checkmarks.csv']) throw new Error('Selecione Habits.csv e Checkmarks.csv da pasta principal, ou o ZIP exportado.');
-      loopItems=parseLoop(texts['Habits.csv'],texts['Checkmarks.csv']); const existing=await window.PluginAPI.getAllSimpleCounters(); const known=new Set(existing.map(c=>(c.title || '').trim().toLocaleLowerCase('pt-BR'))), list=$('import-list'); list.replaceChildren();
-      loopItems.forEach((item,index)=>{ const label=document.createElement('label'), input=document.createElement('input'), span=document.createElement('span'); label.style.display='flex'; label.style.alignItems='center'; label.style.marginTop='10px'; input.type='checkbox'; input.value=index; input.checked=!known.has(item.title.trim().toLocaleLowerCase('pt-BR')); input.disabled=!input.checked; span.textContent=`${item.title} · ${item.type==='StopWatch'?'tempo':'contagem'} · ${item.entries.length} registros${input.disabled?' · já existe':''}${item.archived?' · arquivado':''}`; label.append(input,span); list.append(label); });
-      $('import-status').textContent=`${loopItems.length} hábito(s) encontrado(s). Confira a seleção antes de importar.`; $('import-preview').classList.remove('hidden');
+      await showImportPreview(parseLoop(texts['Habits.csv'],texts['Checkmarks.csv']));
     } catch(error) { $('import-status').textContent=`Não foi possível ler a exportação: ${error.message || error}`; }
   });
   $('import-confirm').addEventListener('click',async()=>{
-    if(importing) return; const chosen=Array.from($('import-list').querySelectorAll('input:checked')).map(el=>loopItems[Number(el.value)]); if(!chosen.length) { $('import-status').textContent='Selecione ao menos um hábito.'; return; }
-    importing=true; $('import-confirm').disabled=true; $('loop-files').disabled=true; $('import-status').textContent='Importando…';
-    try { const result=await sendImport(chosen); if(!result || !Array.isArray(result.failed)) throw new Error('Resposta inválida do aplicativo.'); $('import-status').textContent=`${result.created} hábito(s) criado(s); ${result.skipped} ignorado(s).${result.failed.length ? ` A importação parou em ${result.failed[0].title}: ${result.failed[0].message}. Um registro parcial pode ter o identificador ${result.failed[0].id}; verifique antes de repetir.` : ''}`; if(!result.failed.length) $('import-preview').classList.add('hidden'); await load(); }
+    if(importing) return; const chosen=Array.from($('import-list').querySelectorAll('select')).filter(el=>el.value).map(el=>({id:el.value,type:loopItems[Number(el.dataset.index)].type,entries:loopItems[Number(el.dataset.index)].entries})); if(!chosen.length) { $('import-status').textContent='Escolha ao menos um destino.'; return; }
+    if(new Set(chosen.map(item=>item.id)).size!==chosen.length) { $('import-status').textContent='Escolha um destino diferente para cada hábito.'; return; }
+    importing=true; $('import-confirm').disabled=true; $('loop-files').disabled=true; $('recover-import').disabled=true; $('import-status').textContent='Copiando registros…';
+    try { const result=await sendImport(chosen); if(!result || !Array.isArray(result.failed)) throw new Error('Resposta inválida do aplicativo.'); $('import-status').textContent=`${result.added} registro(s) copiado(s) em ${result.updated} hábito(s); ${result.skipped} data(s) preservada(s) por já existirem.${result.failed.length ? ` A operação parou no destino ${result.failed[0].id}: ${result.failed[0].message}. Confira os dados antes de tentar novamente.` : ''} Sincronize os dispositivos e confira o resultado.`; if(!result.failed.length) $('import-preview').classList.add('hidden'); await load(); }
     catch(error) { $('import-status').textContent=`Não foi possível concluir: ${error.message || error}`; }
-    finally { importing=false; $('import-confirm').disabled=false; $('loop-files').disabled=false; }
+    finally { importing=false; $('import-confirm').disabled=false; $('loop-files').disabled=false; $('recover-import').disabled=false; }
   });
   const today = () => dayKey(new Date());
   const fmtDate = d => new Intl.DateTimeFormat('pt-BR', {timeZone:'UTC', day:'2-digit', month:'short', year:'numeric'}).format(new Date(d+'T00:00:00Z'));
@@ -276,19 +339,21 @@ if (typeof document !== 'undefined') {
     }
   }
   function drawMainChart(c, rows, from, to) {
-    const root=$('main-chart'); root.replaceChildren();
+    hideChartTooltip(); const root=$('main-chart'); root.replaceChildren();
     if (c.type==='StopWatch') {
       $('chart-title').textContent='Tempo ao longo dos dias';
-      $('chart-description').textContent='A linha conecta os registros disponíveis; dias sem registro não são estimativas.';
-      if (!rows.length) { const p=document.createElement('p'); p.className='muted'; p.textContent='Nenhum registro neste período.'; root.append(p); return; }
+      $('chart-description').textContent='Dias sem registro são exibidos como zero, sem alterar o histórico.';
+      const limitStart=addDays(to,-10949), first=from<limitStart ? limitStart : from;
+      if(first!==from) $('chart-description').textContent+=' O gráfico mostra os últimos 10.950 dias do período; os indicadores consideram todo o intervalo.';
+      const points=dailyTimeValues(rows,first,to);
       const ns='http://www.w3.org/2000/svg';
-      const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 800 250'); svg.setAttribute('preserveAspectRatio','none'); svg.setAttribute('class','line-svg'); svg.setAttribute('role','img'); svg.setAttribute('aria-label',`Tempo registrado entre ${fmtDate(from)} e ${fmtDate(to)}. Consulte a tabela de registros para os valores.`);
-      const start=Date.parse(from+'T00:00:00Z'), end=Date.parse(to+'T00:00:00Z'), span=Math.max(86400000,end-start), max=rows.reduce((m,[,v])=>Math.max(m,v),0) || 1;
+      const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 800 250'); svg.setAttribute('preserveAspectRatio','none'); svg.setAttribute('class','line-svg'); svg.setAttribute('role','img'); svg.setAttribute('aria-label',`Tempo entre ${fmtDate(first)} e ${fmtDate(to)}. Dias sem registro são exibidos como zero. Consulte a tabela de registros para os valores salvos.`);
+      const start=Date.parse(first+'T00:00:00Z'), end=Date.parse(to+'T00:00:00Z'), span=Math.max(86400000,end-start), max=points.reduce((m,[,v])=>Math.max(m,v),0) || 60000;
       const x=date=>55+(Date.parse(date+'T00:00:00Z')-start)/span*720, y=value=>205-value/max*165;
       for (let i=0;i<=4;i++) { const pos=205-i*165/4, line=document.createElementNS(ns,'line'), label=document.createElementNS(ns,'text'); line.setAttribute('x1','55'); line.setAttribute('x2','775'); line.setAttribute('y1',pos); line.setAttribute('y2',pos); line.setAttribute('class','chart-grid'); label.setAttribute('x','48'); label.setAttribute('y',pos+4); label.setAttribute('text-anchor','end'); label.setAttribute('class','axis-label'); label.textContent=valueText(max*i/4,c); svg.append(line,label); }
-      if (rows.length>1) { const line=document.createElementNS(ns,'polyline'); line.setAttribute('class','chart-line'); line.setAttribute('points',rows.map(([date,value])=>`${x(date)},${y(value)}`).join(' ')); svg.append(line); }
-      for (const [date,value] of rows) { const point=document.createElementNS(ns,'circle'), title=document.createElementNS(ns,'title'); point.setAttribute('class','chart-point'); point.setAttribute('cx',x(date)); point.setAttribute('cy',y(value)); point.setAttribute('r','4'); title.textContent=`${fmtDate(date)}: ${valueText(value,c)}`; point.append(title); svg.append(point); }
-      for (const [date,anchor,pos] of [[from,'start',55],[to,'end',775]]) { const text=document.createElementNS(ns,'text'); text.setAttribute('x',pos); text.setAttribute('y','235'); text.setAttribute('text-anchor',anchor); text.setAttribute('class','axis-label'); text.textContent=fmtDate(date); svg.append(text); }
+      if (points.length>1) { const line=document.createElementNS(ns,'polyline'); line.setAttribute('class','chart-line'); line.setAttribute('points',points.map(([date,value])=>`${x(date)},${y(value)}`).join(' ')); svg.append(line); }
+      for (const [date,value,recorded] of points) { const point=document.createElementNS(ns,'circle'); point.setAttribute('class','chart-point'); point.setAttribute('cx',x(date)); point.setAttribute('cy',y(value)); point.setAttribute('r','4'); attachChartTooltip(point,`${fmtDate(date)}: ${valueText(value,c)}${recorded ? '' : ' (sem registro)'}`); svg.append(point); }
+      for (const [date,anchor,pos] of [[first,'start',55],[to,'end',775]]) { const text=document.createElementNS(ns,'text'); text.setAttribute('x',pos); text.setAttribute('y','235'); text.setAttribute('text-anchor',anchor); text.setAttribute('class','axis-label'); text.textContent=fmtDate(date); svg.append(text); }
       root.append(svg); return;
     }
     $('chart-title').textContent='Histórico de atividade';
@@ -305,7 +370,7 @@ if (typeof document !== 'undefined') {
       if ((date===first || date.endsWith('-01')) && week-lastLabel>=3) { const label=document.createElement('span'); label.style.left=`${week*19}px`; label.textContent=new Intl.DateTimeFormat('pt-BR',{month:'short',year:'2-digit',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')); months.append(label); lastLabel=week; }
       const cell=document.createElement('span'), value=values.get(date); let state='sem registro'; cell.className='heat-cell';
       if (value===0) { cell.classList.add('zero'); state='zero registrado'; } else if (value>0) { cell.classList.add(`level-${Math.min(4,Math.ceil(value/max*4))}`); state=valueText(value,c); }
-      cell.title=`${fmtDate(date)}: ${state}`; cell.setAttribute('aria-label',cell.title); grid.append(cell);
+      attachChartTooltip(cell,`${fmtDate(date)}: ${state}`); grid.append(cell);
     }
     layout.append(labels,grid); months.style.width=`${Math.ceil(index/7)*19}px`; scroll.append(months,layout); root.append(scroll);
     const legend=document.createElement('div'); legend.className='heat-legend';
@@ -329,7 +394,7 @@ if (typeof document !== 'undefined') {
     const names=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'], counts=weekdayCounts(rows), max=Math.max(...counts);
     const top=names.filter((_,i)=>counts[i]===max); $('top-weekday').textContent=max ? top.join(', ') : 'Sem atividade'; $('top-detail').textContent=max ? `${max} dia${max===1?'':'s'} com atividade${top.length>1?' em cada':''}.` : 'Nenhum valor positivo no período.';
     const bars=$('weekday-bars'); bars.replaceChildren();
-    counts.forEach((count,i)=>{ const row=document.createElement('div'), label=document.createElement('span'), track=document.createElement('div'), fill=document.createElement('div'), number=document.createElement('span'); row.className='bar-row'; label.textContent=names[i].slice(0,3); track.className='bar-track'; fill.className='bar-fill'; fill.style.width=`${max ? count/max*100 : 0}%`; number.textContent=count; row.setAttribute('aria-label',`${names[i]}: ${count} dias com atividade`); track.append(fill); row.append(label,track,number); bars.append(row); });
+    counts.forEach((count,i)=>{ const row=document.createElement('div'), label=document.createElement('span'), track=document.createElement('div'), fill=document.createElement('div'), number=document.createElement('span'); row.className='bar-row'; label.textContent=names[i].slice(0,3); track.className='bar-track'; fill.className='bar-fill'; fill.style.width=`${max ? count/max*100 : 0}%`; number.textContent=count; attachChartTooltip(row,`${names[i]}: ${count} dias com atividade`); track.append(fill); row.append(label,track,number); bars.append(row); });
     $('record-count').textContent=`${rows.length} registro(s)`;
     const body=$('history'); body.replaceChildren();
     if (!rows.length) { const tr=document.createElement('tr'), td=document.createElement('td'); td.colSpan=2; td.textContent='Nenhum registro neste período.'; tr.append(td); body.append(tr); }
