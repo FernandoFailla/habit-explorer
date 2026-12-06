@@ -1,0 +1,27 @@
+# Habit Explorer
+
+Plugin de leitura para explorar o histórico dos hábitos nativos do Super Productivity. Ele lê os contadores existentes, inclusive desativados, e não altera seus registros.
+
+## Instalação
+
+Requer Super Productivity 20.0.0 ou mais recente. Em **Configurações → Plugins**, escolha a opção de instalar um plugin de arquivo e selecione `habit-explorer.zip`. Ative o Habit Explorer e abra sua página no menu do aplicativo.
+
+Para gerar o ZIP novamente, execute na pasta do projeto:
+
+```sh
+zip -j habit-explorer.zip manifest.json index.html
+```
+
+## Uso
+
+Escolha um hábito na lista lateral ou pela busca e selecione o período. Cronômetros apresentam um gráfico de linha de duração que conecta os registros disponíveis, inclusive através de intervalos sem registro; a linha entre os pontos não representa valores registrados ou estimativas. Contadores apresentam um heatmap com intensidade por valor. Gráficos de contadores com mais de 30 anos mostram apenas os 30 anos mais recentes do período; os indicadores continuam considerando todo o intervalo. A visão geral apresenta última atividade, comparação com o período anterior de mesma duração e distribuição por dia da semana. O calendário anual e a lista de registros ficam em seções expansíveis. Passe o mouse sobre um ponto ou dia para ver o valor. Clique em **Atualizar dados** para reler alterações feitas no aplicativo.
+
+**Dias com atividade** têm valor registrado maior que zero. **Dias registrados** incluem valores zero explicitamente salvos. Dias sem registro não são presumidos como falhas. A maior sequência conta dias consecutivos com atividade dentro do período escolhido; não representa a sequência oficial do Super Productivity, que pode depender das metas e da programação de cada hábito. Cronômetros são apresentados em minutos; outros contadores, no valor original. Datas refletem as chaves salvas pelo aplicativo; os atalhos de período usam a data local do dispositivo.
+
+O plugin não usa rede, tarefas recorrentes, nem armazenamento adicional. Não existem dados de demonstração: uma lista vazia significa que nenhum contador foi recebido.
+
+## Verificação
+
+```sh
+node test.cjs
+```

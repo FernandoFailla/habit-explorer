@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Habit Explorer</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--text-color, #e8e8e8); background: var(--bg, #181818); font-family: var(--font-primary-stack, sans-serif); }
+    main { max-width: 1200px; margin: auto; padding: 24px; }
+    header, .row, .controls, .legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    header { justify-content: space-between; margin-bottom: 22px; }
+    h1, h2, p { margin: 0; } h1 { font-size: 1.7rem; } h2 { font-size: 1.1rem; }
+    .muted, small { color: var(--text-color-muted, #aaa); } .intro { margin-top: 5px; }
+    .controls { margin-bottom: 20px; align-items: end; }
+    label { display: grid; gap: 5px; font-size: .84rem; color: var(--text-color-muted, #aaa); }
+    select, input, button { font: inherit; color: var(--text-color, #eee); background: var(--card-bg, #292929); border: 1px solid var(--divider-color, #555); border-radius: 6px; padding: 8px; }
+    button, select { cursor: pointer; } button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--c-primary, #79b8ff); outline-offset: 2px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card, .panel { background: var(--card-bg, #292929); border: 1px solid var(--divider-color, #444); border-radius: 9px; padding: 16px; }
+    .card strong { display: block; margin-top: 6px; font-size: 1.6rem; }
+    .panel { margin-bottom: 16px; } .panel-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .calendar { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 18px; }
+    .month h3 { font-size: .9rem; text-transform: capitalize; margin: 0 0 8px; }
+    .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+    .dow { text-align: center; font-size: .68rem; color: var(--text-color-muted, #aaa); }
+    .day { text-align: center; font-size: .75rem; border-radius: 4px; padding: 5px 1px; background: var(--bg, #181818); }
+    .day.zero { background: #8d6730; color: #fff; } .day.positive { background: #2e8053; color: #fff; } .day.outside { opacity: .28; } .day.future { opacity: .35; } .day.empty { visibility: hidden; }
+    .dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--bg, #181818); vertical-align: middle; } .dot.zero { background: #8d6730; } .dot.positive { background: #2e8053; }
+    .legend { font-size: .8rem; margin-top: 14px; }
+    .workspace { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
+    .sidebar { position: sticky; top: 16px; min-width: 0; }
+    .sidebar h2 { font-size: .78rem; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 14px; color: var(--text-color-muted, #aaa); }
+    .sidebar input { width: 100%; }
+    .habit-list { display: flex; flex-direction: column; gap: 4px; max-height: 55vh; overflow-y: auto; margin-top: 12px; }
+    .habit-choice { text-align: left; width: 100%; display: flex; align-items: center; gap: 10px; border: 1px solid transparent; background: transparent; padding: 11px 10px; border-radius: 8px; }
+    .habit-choice[aria-pressed="true"] { color: var(--c-primary, #79b8ff); background: var(--state-selected, rgba(79, 140, 190, .18)); border-color: var(--divider-color, #555); }
+    .habit-choice small { margin-left: auto; font-size: .68rem; }
+    .habit-icon { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--bg, #181818); flex-shrink: 0; font-size: .85rem; }
+    .habit-name { overflow-wrap: anywhere; }
+    .main-view { min-width: 0; }
+    .main-title { font-size: 1.65rem; letter-spacing: -.03em; }
+    .hero { padding: 24px; margin-bottom: 18px; }
+    .hero h3 { font-size: 1rem; margin: 0; }
+    .hero-caption { font-size: .82rem; margin-top: 5px; line-height: 1.5; }
+    .heat-scroll { overflow-x: auto; padding: 8px 0 10px; }
+    .heat-layout { display: flex; align-items: stretch; gap: 8px; width: max-content; }
+    .heat-months { position: relative; height: 20px; margin-left: 35px; font-size: 10px; color: var(--text-color-muted, #aaa); }
+    .heat-months span { position: absolute; white-space: nowrap; }
+    .heat-weekdays { display: grid; grid-template-rows: repeat(7, 15px); gap: 4px; font-size: 10px; color: var(--text-color-muted, #aaa); }
+    .heat-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 15px); grid-auto-columns: 15px; gap: 4px; }
+    .heat-cell { width: 15px; height: 15px; border-radius: 3px; background: var(--bg, #181818); border: 1px solid var(--divider-color, #444); }
+    .heat-cell.zero { background: #937540; } .heat-cell.level-1 { background: #b5e0bf; } .heat-cell.level-2 { background: #70bd82; } .heat-cell.level-3 { background: #319458; } .heat-cell.level-4 { background: #146a3a; } .heat-cell.blank { visibility: hidden; }
+    .heat-legend { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 12px; font-size: .75rem; color: var(--text-color-muted, #aaa); }
+    .line-svg { display: block; width: 100%; height: 250px; overflow: visible; }
+    .chart-grid { stroke: var(--divider-color, #555); stroke-width: 1; } .chart-line { fill: none; stroke: var(--c-primary, #79b8ff); stroke-width: 2.5; vector-effect: non-scaling-stroke; } .chart-point { fill: var(--c-primary, #79b8ff); }
+    .axis-label { fill: var(--text-color-muted, #aaa); font-size: 11px; }
+    .insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .insight { padding: 14px; border-radius: 8px; background: var(--bg, #181818); }
+    .insight strong { display: block; font-size: 1.1rem; margin: 5px 0; }
+    .bars { display: grid; gap: 7px; } .bar-row { display: grid; grid-template-columns: 38px 1fr 35px; align-items: center; gap: 8px; font-size: .8rem; }
+    .bar-track { height: 9px; background: var(--bg, #181818); border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #2e8053; border-radius: 6px; }
+    details > summary { cursor: pointer; font-weight: 600; } details[open] > summary { margin-bottom: 16px; }
+    .scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; text-align: left; } th, td { border-bottom: 1px solid var(--divider-color, #444); padding: 9px; white-space: nowrap; } th { font-size: .8rem; color: var(--text-color-muted, #aaa); }
+    #status { padding: 16px; } .hidden { display: none !important; }
+    @media (max-width: 700px) { .workspace { grid-template-columns: 1fr; gap: 12px; } .sidebar { position: static; } .habit-list { max-height: 160px; } }
+    @media (max-width: 550px) { main { padding: 14px; } .hero { padding: 16px; } .controls label { flex: 1 1 130px; } .calendar { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } }
+  </style>
+</head>
+<body>
+<main>
+  <header><div><h1>Habit Explorer</h1><p class="muted intro">Seu histórico de hábitos nativos, em perspectiva.</p></div><button id="refresh" type="button">Atualizar dados</button></header>
+  <p id="status" role="status">Carregando hábitos…</p>
+  <section id="content" class="hidden">
+    <div class="workspace"><aside class="sidebar" aria-labelledby="habits-title"><h2 id="habits-title">Seus hábitos</h2><label>Buscar hábito <input id="habit-search" type="search" placeholder="Buscar pelo nome"></label><div id="habit-list" class="habit-list" role="group" aria-label="Selecionar hábito"></div><p id="no-habits-match" class="muted hidden">Nenhum hábito corresponde à busca.</p></aside><div class="main-view">
+    <div class="panel-head"><div><h2 id="selected-title" class="main-title"></h2><p id="range-label" class="muted intro"></p></div></div>
+    <div class="controls">
+      <label>Período <select id="preset"><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option><option value="365">Últimos 365 dias</option><option value="year">Ano atual</option><option value="all">Todo o histórico registrado</option><option value="custom">Personalizado</option></select></label>
+      <label>De <input id="from" type="date"></label><label>Até <input id="to" type="date"></label>
+    </div>
+    <p id="range-error" class="hidden" role="alert">Escolha um período válido, com a data inicial anterior ou igual à final.</p>
+    <div id="results">
+      <section class="panel hero"><div class="panel-head"><div><h3 id="chart-title">Histórico</h3><p id="chart-description" class="muted hero-caption"></p></div></div><div id="main-chart"></div></section>
+      <div class="cards">
+        <div class="card"><small>Dias com atividade</small><strong id="active">—</strong></div>
+        <div class="card"><small>Dias registrados</small><strong id="recorded">—</strong></div>
+        <div class="card"><small id="total-label">Total registrado</small><strong id="total">—</strong></div>
+        <div class="card"><small>Maior sequência de atividade</small><strong id="best">—</strong></div>
+      </div>
+      <p class="muted" style="margin-bottom:16px">Atividade significa valor maior que zero. A sequência conta dias consecutivos no período, sem considerar metas ou dias programados.</p>
+      <section class="panel"><div class="panel-head"><h2>Visão geral</h2><span class="muted">Padrões no período selecionado</span></div><div class="insights"><div class="insight"><small>Última atividade no período</small><strong id="last-active">—</strong><small id="last-detail"></small></div><div class="insight"><small>Comparação de dias ativos</small><strong id="comparison">—</strong><small>Em relação ao período imediatamente anterior, de mesma duração.</small></div><div class="insight"><small>Dia da semana mais ativo</small><strong id="top-weekday">—</strong><small id="top-detail"></small></div><div class="insight"><small id="average-label">Média por dia com atividade</small><strong id="average">—</strong><small>Considera apenas dias com valor positivo.</small></div></div></section>
+      <section class="panel"><div class="panel-head"><h2>Atividade por dia da semana</h2><span class="muted">Número de dias com valor positivo</span></div><div id="weekday-bars" class="bars"></div></section>
+      <details class="panel"><summary>Calendário anual</summary><div class="panel-head"><p class="muted">Navegue pelos anos; o período escolhido aparece destacado.</p><div class="row"><button id="prev" type="button" aria-label="Ano anterior">←</button><strong id="calendar-year"></strong><button id="next" type="button" aria-label="Próximo ano">→</button></div></div><div id="calendar" class="calendar"></div><div class="legend"><span><i class="dot"></i> Sem registro</span><span><i class="dot zero"></i> Zero registrado</span><span><i class="dot positive"></i> Atividade</span><span class="muted">Esmaecido: fora do período ou no futuro</span></div></details>
+      <details class="panel"><summary>Registros no período <span id="record-count" class="muted"></span></summary><div class="scroll"><table><thead><tr><th>Data</th><th>Valor registrado</th></tr></thead><tbody id="history"></tbody></table></div></details>
+    </div></div></div>
+  </section>
+</main>
+<script>
+'use strict';
+// Date arithmetic uses UTC calendar dates, avoiding daylight-saving shifts.
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const validDay = s => { if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const d = new Date(s+'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0,10) === s; };
+const addDays = (s,n) => { const d = new Date(s+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+function entries(counter, from, to) {
+  return Object.entries(counter.countOnDay || {}).filter(([d,v]) => validDay(d) && d >= from && d <= to && typeof v === 'number' && Number.isFinite(v) && v >= 0).sort((a,b) => a[0].localeCompare(b[0]));
+}
+function metrics(rows) {
+  let best = 0, run = 0, previous = null, total = 0, active = 0;
+  for (const [date,value] of rows) { total += value; if (value > 0) { active++; run = previous && addDays(previous,1) === date ? run+1 : 1; best = Math.max(best,run); previous = date; } else { run = 0; previous = null; } }
+  return { active, recorded: rows.length, total, best };
+}
+function weekdayCounts(rows) {
+  const counts = [0,0,0,0,0,0,0];
+  for (const [date, value] of rows) if (value > 0) counts[(new Date(date+'T00:00:00Z').getUTCDay()+6)%7]++;
+  return counts;
+}
+if (typeof module !== 'undefined') module.exports = { validDay, addDays, entries, metrics, weekdayCounts };
+if (typeof document !== 'undefined') {
+  const $ = id => document.getElementById(id);
+  const ui = { preset: $('preset'), from: $('from'), to: $('to') };
+  let counters = [], selectedId = null, year = new Date().getFullYear();
+  const today = () => dayKey(new Date());
+  const fmtDate = d => new Intl.DateTimeFormat('pt-BR', {timeZone:'UTC', day:'2-digit', month:'short', year:'numeric'}).format(new Date(d+'T00:00:00Z'));
+  const valueText = (value, counter) => {
+    if (counter.type !== 'StopWatch') return new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2}).format(value);
+    const minutes=value/60000;
+    return minutes >= 60 ? `${new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 1}).format(minutes/60)} h` : `${new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 1}).format(minutes)} min`;
+  };
+  function selected() { return counters.find(c => c.id === selectedId); }
+  function renderChoices() {
+    const query = $('habit-search').value.trim().toLocaleLowerCase('pt-BR'); const root = $('habit-list'); root.replaceChildren();
+    const matches = counters.filter(c => (c.title || 'Sem título').toLocaleLowerCase('pt-BR').includes(query));
+    $('no-habits-match').classList.toggle('hidden', matches.length > 0);
+    for (const c of matches) {
+      const btn = document.createElement('button'), icon = document.createElement('span'), name = document.createElement('span'), detail = document.createElement('small');
+      btn.type = 'button'; btn.className = 'habit-choice'; btn.setAttribute('aria-pressed', String(c.id === selectedId));
+      icon.className='habit-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent=c.type==='StopWatch' ? '◷' : '✓'; name.className='habit-name'; name.textContent = c.title || 'Sem título'; detail.textContent = c.isEnabled === false ? 'Desativado' : '';
+      btn.append(icon,name,detail); btn.addEventListener('click', () => { selectedId=c.id; for (const choice of root.children) choice.setAttribute('aria-pressed',String(choice === btn)); if(ui.preset.value==='all') setPreset(); else render(); }); root.append(btn);
+    }
+  }
+  function setPreset() {
+    const end = today(), p = ui.preset.value; let start;
+    if (p === 'custom') return;
+    if (p === 'year') start = end.slice(0,4)+'-01-01';
+    else if (p === 'all') { const dates = entries(selected(), '0001-01-01', end); start = dates.length ? dates[0][0] : end; }
+    else start = addDays(end, -(Number(p)-1));
+    ui.from.value = start; ui.to.value = end; year = Number(end.slice(0,4)); render();
+  }
+  function calendar(counter, from, to) {
+    $('calendar-year').textContent = year; const root = $('calendar'); root.replaceChildren();
+    const values = counter.countOnDay || {}; const now = today();
+    for (let m=0;m<12;m++) {
+      const month = document.createElement('div'); month.className='month';
+      const title = document.createElement('h3'); title.textContent = new Intl.DateTimeFormat('pt-BR',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(year,m,1))); month.append(title);
+      const grid = document.createElement('div'); grid.className='grid';
+      for (const name of ['S','T','Q','Q','S','S','D']) { const d = document.createElement('span'); d.className='dow'; d.textContent=name; grid.append(d); }
+      const first = (new Date(Date.UTC(year,m,1)).getUTCDay()+6)%7;
+      for (let i=0;i<first;i++) { const blank=document.createElement('span'); blank.className='day empty'; grid.append(blank); }
+      const days = new Date(Date.UTC(year,m+1,0)).getUTCDate();
+      for (let d=1;d<=days;d++) {
+        const key = `${year}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+        const valid = Object.hasOwn(values,key) && typeof values[key] === 'number' && Number.isFinite(values[key]) && values[key] >= 0;
+        const cell=document.createElement('span'); cell.className='day' + (valid ? (values[key] > 0 ? ' positive' : ' zero') : '') + (key < from || key > to ? ' outside' : '') + (key > now ? ' future' : '');
+        cell.textContent=d; cell.title = `${fmtDate(key)}: ${valid ? valueText(values[key],counter) : 'sem registro'}`; cell.setAttribute('aria-label',cell.title); grid.append(cell);
+      }
+      month.append(grid); root.append(month);
+    }
+  }
+  function drawMainChart(c, rows, from, to) {
+    const root=$('main-chart'); root.replaceChildren();
+    if (c.type==='StopWatch') {
+      $('chart-title').textContent='Tempo ao longo dos dias';
+      $('chart-description').textContent='A linha conecta os registros disponíveis; dias sem registro não são estimativas.';
+      if (!rows.length) { const p=document.createElement('p'); p.className='muted'; p.textContent='Nenhum registro neste período.'; root.append(p); return; }
+      const ns='http://www.w3.org/2000/svg';
+      const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 800 250'); svg.setAttribute('preserveAspectRatio','none'); svg.setAttribute('class','line-svg'); svg.setAttribute('role','img'); svg.setAttribute('aria-label',`Tempo registrado entre ${fmtDate(from)} e ${fmtDate(to)}. Consulte a tabela de registros para os valores.`);
+      const start=Date.parse(from+'T00:00:00Z'), end=Date.parse(to+'T00:00:00Z'), span=Math.max(86400000,end-start), max=rows.reduce((m,[,v])=>Math.max(m,v),0) || 1;
+      const x=date=>55+(Date.parse(date+'T00:00:00Z')-start)/span*720, y=value=>205-value/max*165;
+      for (let i=0;i<=4;i++) { const pos=205-i*165/4, line=document.createElementNS(ns,'line'), label=document.createElementNS(ns,'text'); line.setAttribute('x1','55'); line.setAttribute('x2','775'); line.setAttribute('y1',pos); line.setAttribute('y2',pos); line.setAttribute('class','chart-grid'); label.setAttribute('x','48'); label.setAttribute('y',pos+4); label.setAttribute('text-anchor','end'); label.setAttribute('class','axis-label'); label.textContent=valueText(max*i/4,c); svg.append(line,label); }
+      if (rows.length>1) { const line=document.createElementNS(ns,'polyline'); line.setAttribute('class','chart-line'); line.setAttribute('points',rows.map(([date,value])=>`${x(date)},${y(value)}`).join(' ')); svg.append(line); }
+      for (const [date,value] of rows) { const point=document.createElementNS(ns,'circle'), title=document.createElementNS(ns,'title'); point.setAttribute('class','chart-point'); point.setAttribute('cx',x(date)); point.setAttribute('cy',y(value)); point.setAttribute('r','4'); title.textContent=`${fmtDate(date)}: ${valueText(value,c)}`; point.append(title); svg.append(point); }
+      for (const [date,anchor,pos] of [[from,'start',55],[to,'end',775]]) { const text=document.createElementNS(ns,'text'); text.setAttribute('x',pos); text.setAttribute('y','235'); text.setAttribute('text-anchor',anchor); text.setAttribute('class','axis-label'); text.textContent=fmtDate(date); svg.append(text); }
+      root.append(svg); return;
+    }
+    $('chart-title').textContent='Histórico de atividade';
+    $('chart-description').textContent='Cada quadrado é um dia; cores mais intensas indicam contagens maiores.';
+    const values=new Map(rows), max=rows.reduce((m,[,v])=>Math.max(m,v),0), limitStart=addDays(to,-10949), first=from<limitStart ? limitStart : from;
+    if (first!==from) $('chart-description').textContent+=' O gráfico mostra os últimos 30 anos do período; os indicadores consideram todo o intervalo.';
+    const scroll=document.createElement('div'), months=document.createElement('div'), layout=document.createElement('div'), labels=document.createElement('div'), grid=document.createElement('div'); scroll.className='heat-scroll'; months.className='heat-months'; layout.className='heat-layout'; labels.className='heat-weekdays'; grid.className='heat-grid';
+    for (const text of ['Seg','','Qua','','Sex','','']) { const label=document.createElement('span'); label.textContent=text; labels.append(label); }
+    const weekday=(new Date(first+'T00:00:00Z').getUTCDay()+6)%7;
+    for (let i=0;i<weekday;i++) { const blank=document.createElement('span'); blank.className='heat-cell blank'; grid.append(blank); }
+    let index=weekday, lastLabel=-4;
+    for (let date=first;date<=to;date=addDays(date,1),index++) {
+      const week=Math.floor(index/7);
+      if ((date===first || date.endsWith('-01')) && week-lastLabel>=3) { const label=document.createElement('span'); label.style.left=`${week*19}px`; label.textContent=new Intl.DateTimeFormat('pt-BR',{month:'short',year:'2-digit',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')); months.append(label); lastLabel=week; }
+      const cell=document.createElement('span'), value=values.get(date); let state='sem registro'; cell.className='heat-cell';
+      if (value===0) { cell.classList.add('zero'); state='zero registrado'; } else if (value>0) { cell.classList.add(`level-${Math.min(4,Math.ceil(value/max*4))}`); state=valueText(value,c); }
+      cell.title=`${fmtDate(date)}: ${state}`; cell.setAttribute('aria-label',cell.title); grid.append(cell);
+    }
+    layout.append(labels,grid); months.style.width=`${Math.ceil(index/7)*19}px`; scroll.append(months,layout); root.append(scroll);
+    const legend=document.createElement('div'); legend.className='heat-legend';
+    for (const [className,label] of [['','Sem registro'],['zero','Zero'],['level-1','Menos'],['level-2',''],['level-3',''],['level-4','Mais']]) { const swatch=document.createElement('span'); swatch.className=`heat-cell ${className}`; legend.append(swatch); if(label) { const text=document.createElement('span'); text.textContent=label; text.style.marginRight='8px'; legend.append(text); } } root.append(legend);
+  }
+  function render() {
+    const c=selected(); if (!c) return; const from=ui.from.value, to=ui.to.value;
+    const valid=validDay(from) && validDay(to) && from<=to;
+    $('range-error').classList.toggle('hidden',valid); $('results').classList.toggle('hidden',!valid); if (!valid) return;
+    const rows=entries(c,from,to), result=metrics(rows);
+    $('selected-title').textContent=c.title || 'Sem título'; $('range-label').textContent=`${fmtDate(from)} – ${fmtDate(to)}`;
+    const isTime=c.type==='StopWatch'; $('total-label').textContent=isTime ? 'Tempo acumulado' : 'Total de contagens'; drawMainChart(c,rows,from,to);
+    $('average-label').textContent=isTime ? 'Tempo médio por dia ativo' : 'Média por dia ativo'; $('average').textContent=result.active ? valueText(result.total/result.active,c) : '—';
+    $('active').textContent=result.active; $('recorded').textContent=result.recorded; $('total').textContent=valueText(result.total,c); $('best').textContent=`${result.best} dias`;
+    const activeRows=rows.filter(([,v])=>v>0), last=activeRows[activeRows.length-1];
+    $('last-active').textContent=last ? fmtDate(last[0]) : 'Sem atividade'; $('last-detail').textContent=last ? `Valor: ${valueText(last[1],c)}` : 'Nenhum valor positivo no período.';
+    const days=Math.round((new Date(to+'T00:00:00Z')-new Date(from+'T00:00:00Z'))/86400000)+1;
+    const previousEnd=addDays(from,-1), previousStart=addDays(from,-days);
+    const previousRows=entries(c,previousStart,previousEnd), previous=metrics(previousRows).active, diff=result.active-previous;
+    $('comparison').textContent=previousRows.length ? `${diff>0?'+':''}${diff} dia${Math.abs(diff)===1?'':'s'} · antes: ${previous}` : 'Sem registros anteriores';
+    const names=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'], counts=weekdayCounts(rows), max=Math.max(...counts);
+    const top=names.filter((_,i)=>counts[i]===max); $('top-weekday').textContent=max ? top.join(', ') : 'Sem atividade'; $('top-detail').textContent=max ? `${max} dia${max===1?'':'s'} com atividade${top.length>1?' em cada':''}.` : 'Nenhum valor positivo no período.';
+    const bars=$('weekday-bars'); bars.replaceChildren();
+    counts.forEach((count,i)=>{ const row=document.createElement('div'), label=document.createElement('span'), track=document.createElement('div'), fill=document.createElement('div'), number=document.createElement('span'); row.className='bar-row'; label.textContent=names[i].slice(0,3); track.className='bar-track'; fill.className='bar-fill'; fill.style.width=`${max ? count/max*100 : 0}%`; number.textContent=count; row.setAttribute('aria-label',`${names[i]}: ${count} dias com atividade`); track.append(fill); row.append(label,track,number); bars.append(row); });
+    $('record-count').textContent=`${rows.length} registro(s)`;
+    const body=$('history'); body.replaceChildren();
+    if (!rows.length) { const tr=document.createElement('tr'), td=document.createElement('td'); td.colSpan=2; td.textContent='Nenhum registro neste período.'; tr.append(td); body.append(tr); }
+    for (const [date,value] of [...rows].reverse()) { const tr=document.createElement('tr'), a=document.createElement('td'), b=document.createElement('td'); a.textContent=fmtDate(date); b.textContent=valueText(value,c); tr.append(a,b); body.append(tr); }
+    calendar(c,from,to);
+  }
+  async function load() {
+    $('status').classList.remove('hidden'); $('status').textContent='Carregando hábitos…'; $('content').classList.add('hidden');
+    try {
+      if (!window.PluginAPI || typeof window.PluginAPI.getAllSimpleCounters !== 'function') throw new Error('API de hábitos indisponível. Verifique a versão do Super Productivity.');
+      const data=await window.PluginAPI.getAllSimpleCounters(); if (!Array.isArray(data)) throw new Error('O aplicativo retornou dados de hábitos em formato inesperado.');
+      counters=data.filter(c => c && typeof c.id === 'string');
+      if (!counters.length) { $('status').textContent='Nenhum hábito encontrado. Crie um hábito no Super Productivity e clique em Atualizar dados.'; return; }
+      if (!counters.some(c=>c.id===selectedId)) selectedId=(counters.find(c=>c.isEnabled!==false) || counters[0]).id;
+      renderChoices();
+      $('status').classList.add('hidden'); $('content').classList.remove('hidden');
+      if (ui.from.value && ui.to.value) render(); else setPreset();
+    } catch(e) { $('status').textContent=`Não foi possível carregar os hábitos: ${e.message || e}`; }
+  }
+  $('refresh').addEventListener('click',load);
+  $('habit-search').addEventListener('input',renderChoices);
+  ui.preset.addEventListener('change',setPreset);
+  for (const input of [ui.from,ui.to]) input.addEventListener('change',()=> { ui.preset.value='custom'; if (validDay(ui.from.value)) year=Number(ui.from.value.slice(0,4)); render(); });
+  $('prev').addEventListener('click',()=>{ if(year>1){ year--; render(); }});
+  $('next').addEventListener('click',()=>{ if(year<9999){ year++; render(); }});
+  load();
+}
+</script>
+</body>
+</html>
