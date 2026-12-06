@@ -25,3 +25,19 @@ O plugin não usa rede, tarefas recorrentes, nem armazenamento adicional. Não e
 ```sh
 node test.cjs
 ```
+
+## Publicar uma versão
+
+O GitHub Actions executa os testes e verifica o ZIP em pushes para `main` e pull requests. Para publicar uma release:
+
+1. Atualize `version` em `manifest.json` e faça o commit e o push das alterações, incluindo o workflow em `.github/workflows/release.yml`.
+2. Crie e envie uma tag no formato `vX.Y.Z`, com a mesma versão do manifesto. Por exemplo, para a versão `0.3.1`:
+
+   ```sh
+   git tag v0.3.1
+   git push origin v0.3.1
+   ```
+
+3. O workflow executa os testes, valida a versão e publica uma GitHub Release com `habit-explorer.zip` e seu arquivo SHA-256. O arquivo de instalação fica disponível em [Releases](https://github.com/FernandoFailla/habit-explorer/releases).
+
+A tag deve apontar para um commit que contenha o workflow. Um teste ou versão divergente impede a publicação. Cada versão deve usar uma tag nova.

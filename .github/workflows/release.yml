@@ -1,0 +1,63 @@
+name: Verificar e publicar plugin
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Testar e verificar pacote
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Executar testes
+        run: node test.cjs
+      - name: Verificar pacote instalável
+        run: |
+          zip -j habit-explorer.zip manifest.json index.html
+          unzip -t habit-explorer.zip
+
+  release:
+    name: Publicar release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar versão
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf 'A tag deve seguir o formato vX.Y.Z: %s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+          VERSION=$(node -p "require('./manifest.json').version")
+          if [[ "$RELEASE_TAG" != "v$VERSION" ]]; then
+            printf 'A tag %s não corresponde à versão %s do manifest.json\n' "$RELEASE_TAG" "$VERSION" >&2
+            exit 1
+          fi
+      - name: Gerar ZIP e checksum
+        run: |
+          zip -j habit-explorer.zip manifest.json index.html
+          unzip -t habit-explorer.zip
+          sha256sum habit-explorer.zip > habit-explorer.zip.sha256
+      - name: Criar release no GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" habit-explorer.zip habit-explorer.zip.sha256 --verify-tag --generate-notes
